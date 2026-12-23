@@ -1,0 +1,96 @@
+#include <Servo.h>
+
+// Pin connections
+const int TRIG_PIN = 7;
+const int ECHO_PIN = 6;
+const int MOISTURE_PIN = A0;
+const int SERVO_PIN = 9;
+
+// Servo angles
+const int CENTER_ANGLE = 90;   // Flat / resting position
+const int WET_ANGLE = 145;     // +55 degrees from center (Wet waste)
+const int DRY_ANGLE = 35;      // -55 degrees from center (Dry waste)
+
+// Detection settings
+const int DETECT_DISTANCE_CM = 12;  // Trigger only within 12 cm
+const int WET_THRESHOLD = 700;      // Lower value = wet, higher value = dry
+
+Servo flapServo;
+
+void setup() {
+  Serial.begin(9600);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  flapServo.attach(SERVO_PIN);
+  flapServo.write(CENTER_ANGLE);  // Start flat at 90 degrees
+  delay(500);
+
+  Serial.println("Dry-Wet Waste Segregator Ready");
+}
+
+// Measure distance in cm using HC-SR04
+int getDistanceCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  // 30ms timeout prevents freezing when nothing is in front
+  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+  if (duration == 0) {
+    return 999;  // No object detected
+  }
+
+  return (duration * 0.034) / 2;
+}
+
+// Take 5 quick readings and average them for a stable moisture value
+int getMoistureAverage() {
+  long total = 0;
+  for (int i = 0; i < 5; i++) {
+    total += analogRead(MOISTURE_PIN);
+    delay(50);
+  }
+  return total / 5;
+}
+
+void loop() {
+  int distance = getDistanceCm();
+
+  // Trigger ONLY when waste is within 12 cm
+  if (distance > 0 && distance <= DETECT_DISTANCE_CM) {
+    Serial.print("Waste detected at: ");
+    Serial.print(distance);
+    Serial.println(" cm");
+
+    // Wait 1 second so the waste rests steadily on the moisture probe
+    delay(1000);
+
+    int moistureValue = getMoistureAverage();
+    Serial.print("Moisture reading: ");
+    Serial.println(moistureValue);
+
+    if (moistureValue < WET_THRESHOLD) {
+      Serial.println("Result: WET waste -> Moving to 145 deg");
+      flapServo.write(WET_ANGLE);
+    } else {
+      Serial.println("Result: DRY waste -> Moving to 35 deg");
+      flapServo.write(DRY_ANGLE);
+    }
+
+    // Hold tilted so waste slides into the bin
+    delay(1500);
+
+    // Return back to original 90-degree position
+    flapServo.write(CENTER_ANGLE);
+    Serial.println("Returned to 90 deg");
+
+    // Short pause before checking for the next item
+    delay(1500);
+  }
+
+  delay(200);
+}
